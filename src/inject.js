@@ -688,8 +688,22 @@
   // 6. Live YouTube Music playback reporter for Discord Rich Presence.
   //    Strictly reports `playing: true` only while a non-ad track is actively
   //    playing, and clears immediately on pause/end/unload.
+  let rpcEnabled = true;
   let lastMediaSnapshot = null;
   let trackedVideoEl = null;
+  const VIDEO_EVENTS = [
+    "play",
+    "playing",
+    "pause",
+    "ended",
+    "seeked",
+    "loadedmetadata",
+    "durationchange",
+  ];
+  const onVideoEvent = (ev) => {
+    if (!rpcEnabled) return;
+    pushPlaybackState(ev && ev.type === "seeked");
+  };
 
   const upgradeArtworkUrl = (raw) => {
     if (!raw || typeof raw !== "string") return null;
@@ -775,7 +789,7 @@
   const parseClockToSecs = (text) => {
     if (!text || typeof text !== "string") return null;
     const cleaned = text.trim();
-    if (!/^\d{1,2}(:\d{2}){1,2}$/.test(cleaned)) return null;
+    if (!/^\d+(:\d{2}){1,2}$/.test(cleaned)) return null;
     const parts = cleaned.split(":").map(Number);
     if (parts.some((n) => !Number.isFinite(n))) return null;
     if (parts.length === 2) return parts[0] * 60 + parts[1];
@@ -935,7 +949,7 @@
   };
 
   const pushPlaybackState = (force = false) => {
-    if (!isYtmHost()) return;
+    if (!isYtmHost() || !rpcEnabled) return;
     const next = readPlaybackState();
     const now = Date.now();
 
@@ -990,35 +1004,77 @@
     const video =
       document.querySelector("video.video-stream.html5-main-video") ||
       document.querySelector("video");
-    if (!video || video === trackedVideoEl) return;
+    if (video === trackedVideoEl) return;
+
+    if (trackedVideoEl) {
+      for (const ev of VIDEO_EVENTS) {
+        trackedVideoEl.removeEventListener(ev, onVideoEvent);
+      }
+      trackedVideoEl = null;
+    }
+    if (!video) return;
     trackedVideoEl = video;
 
-    for (const ev of [
-      "play",
-      "playing",
-      "pause",
-      "ended",
-      "seeked",
-      "loadedmetadata",
-      "durationchange",
-    ]) {
-      video.addEventListener(ev, () => pushPlaybackState(ev === "seeked"));
+    for (const ev of VIDEO_EVENTS) {
+      video.addEventListener(ev, onVideoEvent);
+    }
+  };
+
+  window.__ytmSetRpcEnabled = (enabled) => {
+    const next = Boolean(enabled);
+    if (rpcEnabled === next) return;
+    rpcEnabled = next;
+    if (!rpcEnabled) {
+      lastMediaSnapshot = null;
+    } else if (isYtmHost()) {
+      bindVideoListeners();
+      pushPlaybackState(true);
     }
   };
 
   if (isYtmHost()) {
     window.setInterval(() => {
+      if (!rpcEnabled) return;
       try {
         bindVideoListeners();
         pushPlaybackState(false);
       } catch (_) {}
     }, 1000);
     window.addEventListener("pagehide", () => {
-      sendIpc({ type: "media_state", playing: false });
+      if (rpcEnabled) {
+        sendIpc({ type: "media_state", playing: false });
+      }
     });
   }
 
   // 7. Mount & keep alive across Polymer SPA mutations and initial page loads.
+  let layoutObserver = null;
+  let observedLayoutEl = null;
+
+  const attachLayoutObserver = () => {
+    if (!isYtmHost()) return;
+    const layout = document.querySelector("ytmusic-app-layout");
+    if (!layout) {
+      if (layoutObserver) {
+        layoutObserver.disconnect();
+        layoutObserver = null;
+        observedLayoutEl = null;
+      }
+      return;
+    }
+    if (layout === observedLayoutEl && observedLayoutEl.isConnected) return;
+    if (layoutObserver) {
+      layoutObserver.disconnect();
+    }
+    observedLayoutEl = layout;
+    layoutObserver = new MutationObserver(syncFullscreenState);
+    layoutObserver.observe(layout, {
+      attributes: true,
+      attributeFilter: ["player-fullscreened", "player-page-open"],
+    });
+    syncFullscreenState();
+  };
+
   let rootObserverAttached = false;
   const rootObserver = new MutationObserver(() => {
     try {
@@ -1036,6 +1092,14 @@
     try {
       if (isYtmHost() && !document.getElementById(STYLE_ID)) {
         ensureYtmStyle();
+      }
+    } catch (_) {}
+    try {
+      if (
+        isYtmHost() &&
+        (!observedLayoutEl || !observedLayoutEl.isConnected)
+      ) {
+        attachLayoutObserver();
       }
     } catch (_) {}
   });
@@ -1057,6 +1121,9 @@
     try {
       bindVideoListeners();
     } catch (_) {}
+    try {
+      attachLayoutObserver();
+    } catch (_) {}
     if (!rootObserverAttached) {
       rootObserverAttached = true;
       rootObserver.observe(document.documentElement, { childList: true });
@@ -1068,21 +1135,6 @@
   }
   document.addEventListener("readystatechange", mountAll);
   mountAll();
-
-  // Watch ytmusic-app-layout fullscreen attribute changes when present.
-  let layoutObserverAttached = false;
-  const attachLayoutObserver = () => {
-    if (layoutObserverAttached || !isYtmHost()) return;
-    const layout = document.querySelector("ytmusic-app-layout");
-    if (!layout) return;
-    layoutObserverAttached = true;
-    const obs = new MutationObserver(syncFullscreenState);
-    obs.observe(layout, {
-      attributes: true,
-      attributeFilter: ["player-fullscreened", "player-page-open"],
-    });
-    syncFullscreenState();
-  };
 
   window.addEventListener("load", () => {
     mountAll();

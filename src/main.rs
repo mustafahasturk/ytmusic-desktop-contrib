@@ -246,8 +246,9 @@ fn main() {
         .with_document_title_changed_handler(move |title| {
             let _ = title_proxy.send_event(UserEvent::TitleChanged(title));
         })
-        .with_on_page_load_handler(move |event, _url| {
-            if matches!(event, PageLoadEvent::Finished) {
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, PageLoadEvent::Finished) && !url.eq_ignore_ascii_case("about:blank")
+            {
                 let _ = load_proxy.send_event(UserEvent::PageLoaded);
             }
         });
@@ -394,6 +395,7 @@ fn main() {
                         handle_tray_action(
                             action,
                             &window,
+                            &webview,
                             &mut app_state,
                             &discord_rpc,
                             control_flow,
@@ -418,6 +420,7 @@ fn main() {
                         handle_tray_action(
                             action,
                             &window,
+                            &webview,
                             &mut app_state,
                             &discord_rpc,
                             control_flow,
@@ -429,7 +432,13 @@ fn main() {
                 }
                 UserEvent::PageLoaded => {
                     main_page_loaded = true;
-                    sync_js_window_state(&window, &webview, is_focused, ui_strings);
+                    sync_js_window_state(
+                        &window,
+                        &webview,
+                        is_focused,
+                        app_state.discord_rpc,
+                        ui_strings,
+                    );
                     if let Some(handle) = splash.as_mut()
                         && handle.anim_ready
                     {
@@ -651,7 +660,7 @@ fn reveal_main_window(
     window.set_focus();
     #[cfg(windows)]
     win32::bring_to_foreground(window.hwnd());
-    sync_js_window_state(window, webview, true, ui_strings);
+    sync_js_window_state(window, webview, true, app_state.discord_rpc, ui_strings);
 
     // Hide and drop the splash window after the main window is visible so there
     // is zero desktop flash and clean foreground focus handoff.
@@ -664,6 +673,7 @@ fn reveal_main_window(
 fn handle_tray_action(
     action: TrayAction,
     window: &Window,
+    webview: &WebView,
     app_state: &mut AppState,
     discord_rpc: &DiscordRpcHandle,
     control_flow: &mut ControlFlow,
@@ -685,6 +695,7 @@ fn handle_tray_action(
             app_state.discord_rpc = enabled;
             app_state.save();
             discord_rpc.set_enabled(enabled);
+            sync_js_rpc_enabled(webview, enabled);
         }
         TrayAction::Quit => {
             capture_and_save_state(window, app_state);
@@ -739,11 +750,22 @@ fn show_and_focus_window(window: &Window) {
     win32::bring_to_foreground(window.hwnd());
 }
 
-fn sync_js_window_state(window: &Window, webview: &WebView, focused: bool, ui_strings: UiStrings) {
+fn sync_js_window_state(
+    window: &Window,
+    webview: &WebView,
+    focused: bool,
+    rpc_enabled: bool,
+    ui_strings: UiStrings,
+) {
     sync_js_platform(webview);
     sync_js_maximized(webview, window.is_maximized());
     sync_js_focused(webview, focused);
+    sync_js_rpc_enabled(webview, rpc_enabled);
     sync_js_locale(webview, ui_strings);
+}
+
+fn sync_js_rpc_enabled(webview: &WebView, enabled: bool) {
+    let _ = webview.evaluate_script(&format!("window.__ytmSetRpcEnabled?.({enabled});"));
 }
 
 fn current_platform_name() -> &'static str {
