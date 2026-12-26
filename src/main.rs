@@ -8,6 +8,8 @@ mod ipc;
 mod nav;
 mod state;
 mod tray;
+#[cfg(unix)]
+mod unix_instance;
 #[cfg(windows)]
 mod win32;
 
@@ -21,10 +23,16 @@ use tray_icon::TrayIconEvent;
 use tray_icon::menu::MenuEvent;
 use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder};
 
+#[cfg(target_os = "macos")]
+use tao::platform::macos::WindowBuilderExtMacOS;
+#[cfg(target_os = "linux")]
+use tao::platform::unix::{WindowBuilderExtUnix, WindowExtUnix};
 #[cfg(windows)]
 use tao::platform::windows::{
     EventLoopBuilderExtWindows, WindowBuilderExtWindows, WindowExtWindows,
 };
+#[cfg(target_os = "linux")]
+use wry::WebViewBuilderExtUnix;
 #[cfg(windows)]
 use wry::WebViewBuilderExtWindows;
 
@@ -39,7 +47,14 @@ use crate::nav::{
 use crate::state::{AppState, MIN_LOGICAL_HEIGHT, MIN_LOGICAL_WIDTH, MonitorRect};
 use crate::tray::{AppTray, TrayAction};
 
+#[cfg(target_os = "windows")]
 const CHROME_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+    AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+#[cfg(target_os = "macos")]
+const CHROME_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) \
+    AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
+#[cfg(target_os = "linux")]
+const CHROME_USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) \
     AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
 const INJECT_CHROME_JS: &str = include_str!("inject.js");
@@ -91,12 +106,22 @@ fn main() {
         Some(guard) => guard,
         None => return,
     };
+    #[cfg(unix)]
+    let mut single_instance =
+        match unix_instance::SingleInstanceGuard::acquire_or_activate_existing() {
+            Some(guard) => guard,
+            None => return,
+        };
 
     let mut event_loop_builder = EventLoopBuilder::<UserEvent>::with_user_event();
     #[cfg(windows)]
     event_loop_builder.with_theme(Some(Theme::Dark));
     let event_loop = event_loop_builder.build();
     let proxy = event_loop.create_proxy();
+
+    #[cfg(unix)]
+    single_instance
+        .start_activation_listener(proxy.clone(), || UserEvent::ActivateFromSecondInstance);
 
     let mut app_state = AppState::load();
     let monitors: Vec<MonitorRect> = event_loop
@@ -128,7 +153,7 @@ fn main() {
     // 2. Build the main YouTube Music window hidden until the splash finishes.
     let mut window_builder = WindowBuilder::new()
         .with_title("YouTube Music")
-        .with_decorations(false)
+        .with_decorations(cfg!(target_os = "macos"))
         .with_resizable(true)
         .with_minimizable(true)
         .with_maximizable(true)
@@ -150,6 +175,14 @@ fn main() {
             .with_taskbar_icon(icon::create_taskbar_icon());
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        window_builder = window_builder
+            .with_titlebar_transparent(true)
+            .with_fullsize_content_view(true)
+            .with_title_hidden(true);
+    }
+
     let window = window_builder
         .build(&event_loop)
         .expect("failed to create main window");
@@ -168,7 +201,7 @@ fn main() {
     let load_proxy = proxy.clone();
     let new_win_proxy = proxy.clone();
 
-    let mut webview_builder = WebViewBuilder::new_with_web_context(&mut web_context)
+    let webview_builder = WebViewBuilder::new_with_web_context(&mut web_context)
         .with_url(YTMUSIC_HOME_URL)
         .with_user_agent(CHROME_USER_AGENT)
         .with_background_color((3, 3, 3, 255))
@@ -214,13 +247,16 @@ fn main() {
         });
 
     #[cfg(windows)]
-    {
-        webview_builder = webview_builder.with_theme(wry::Theme::Dark);
-    }
+    let webview_builder = webview_builder.with_theme(wry::Theme::Dark);
 
+    #[cfg(target_os = "linux")]
+    let webview = webview_builder
+        .build_gtk(window.default_vbox().expect("missing GTK vbox"))
+        .expect("failed to create WebKitGTK instance");
+    #[cfg(not(target_os = "linux"))]
     let webview = webview_builder
         .build(&window)
-        .expect("failed to create WebView2 instance");
+        .expect("failed to create WebView instance");
 
     let ui_strings = detect_language().strings();
 
@@ -456,6 +492,24 @@ fn main() {
                     *control_flow = ControlFlow::Exit;
                 }
             }
+            Event::Reopen {
+                has_visible_windows: false,
+                ..
+            } => {
+                if !main_revealed {
+                    reveal_main_window(
+                        &window,
+                        &webview,
+                        &app_state,
+                        ui_strings,
+                        &mut splash,
+                        &mut main_revealed,
+                        &mut last_maximized,
+                    );
+                } else {
+                    show_and_focus_window(&window);
+                }
+            }
             Event::LoopDestroyed => {
                 discord_rpc.shutdown();
                 if main_revealed {
@@ -506,6 +560,10 @@ fn build_splash_screen(
             .with_undecorated_shadow(true)
             .with_skip_taskbar(true);
     }
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.with_skip_taskbar(true);
+    }
 
     let splash_window = builder.build(event_loop).ok()?;
 
@@ -515,7 +573,7 @@ fn build_splash_screen(
     }
 
     let splash_proxy = proxy.clone();
-    let mut wv_builder = WebViewBuilder::new_with_web_context(web_context)
+    let wv_builder = WebViewBuilder::new_with_web_context(web_context)
         .with_html(SPLASH_HTML)
         .with_background_color((3, 3, 3, 255))
         .with_ipc_handler(move |req| {
@@ -525,10 +583,11 @@ fn build_splash_screen(
         });
 
     #[cfg(windows)]
-    {
-        wv_builder = wv_builder.with_theme(wry::Theme::Dark);
-    }
+    let wv_builder = wv_builder.with_theme(wry::Theme::Dark);
 
+    #[cfg(target_os = "linux")]
+    let splash_webview = wv_builder.build_gtk(splash_window.default_vbox()?).ok()?;
+    #[cfg(not(target_os = "linux"))]
     let splash_webview = wv_builder.build(&splash_window).ok()?;
     splash_window.set_visible(true);
     splash_window.set_focus();
@@ -657,9 +716,25 @@ fn show_and_focus_window(window: &Window) {
 }
 
 fn sync_js_window_state(window: &Window, webview: &WebView, focused: bool, ui_strings: UiStrings) {
+    sync_js_platform(webview);
     sync_js_maximized(webview, window.is_maximized());
     sync_js_focused(webview, focused);
     sync_js_locale(webview, ui_strings);
+}
+
+fn current_platform_name() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "windows"
+    }
+}
+
+fn sync_js_platform(webview: &WebView) {
+    let platform = current_platform_name();
+    let _ = webview.evaluate_script(&format!("window.__ytmSetPlatform?.(\"{platform}\");"));
 }
 
 fn sync_js_locale(webview: &WebView, ui_strings: UiStrings) {

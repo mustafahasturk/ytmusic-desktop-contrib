@@ -16,6 +16,9 @@
     }
   };
 
+  let isMac = /mac/i.test(
+    String(navigator.platform || navigator.userAgent || "")
+  );
   let isMaximized = false;
   let isFocused = document.hasFocus();
   let isDomFullscreen = Boolean(document.fullscreenElement);
@@ -52,7 +55,14 @@
 
     const style = document.createElement("style");
     style.id = STYLE_ID;
-    style.textContent = `
+    const navGutterCss = isMac
+      ? `
+      ytmusic-nav-bar .left-content.ytmusic-nav-bar,
+      ytmusic-nav-bar #left-content {
+        padding-left: 72px !important;
+      }
+      `
+      : `
       ytmusic-nav-bar .right-content.ytmusic-nav-bar,
       ytmusic-nav-bar #right-content {
         margin-right: 104px !important;
@@ -63,6 +73,9 @@
           margin-right: 96px !important;
         }
       }
+      `;
+    style.textContent = `
+      ${navGutterCss}
       ytmusic-nav-bar {
         user-select: none;
         -webkit-user-select: none;
@@ -211,6 +224,7 @@
   };
 
   const ensureControlsHost = () => {
+    if (isMac) return null;
     const existing = document.getElementById(CONTROLS_HOST_ID);
     if (existing) return existing;
 
@@ -375,6 +389,7 @@
   let resizeContainerEl = null;
 
   const ensureResizeHost = () => {
+    if (isMac) return null;
     const existing = document.getElementById(RESIZE_HOST_ID);
     if (existing) return existing;
 
@@ -485,6 +500,27 @@
   };
 
   // Hooks called by Rust on WindowEvent::Resized / Focused / PageLoadEvent.
+  window.__ytmSetPlatform = (platform) => {
+    const nextIsMac = platform === "macos";
+    if (nextIsMac === isMac) return;
+    isMac = nextIsMac;
+    const existingStyle = document.getElementById(STYLE_ID);
+    if (existingStyle) existingStyle.remove();
+    if (isMac) {
+      const c = document.getElementById(CONTROLS_HOST_ID);
+      if (c) c.remove();
+      const r = document.getElementById(RESIZE_HOST_ID);
+      if (r) r.remove();
+      controlsBarEl = null;
+      resizeContainerEl = null;
+    }
+    ensureYtmStyle();
+    if (!isMac) {
+      ensureControlsHost();
+      ensureResizeHost();
+    }
+  };
+
   window.__ytmSetMaximized = (maximized) => {
     isMaximized = Boolean(maximized);
     updateResizeVisibility();
@@ -986,13 +1022,13 @@
   let rootObserverAttached = false;
   const rootObserver = new MutationObserver(() => {
     try {
-      if (!document.getElementById(CONTROLS_HOST_ID)) {
+      if (!isMac && !document.getElementById(CONTROLS_HOST_ID)) {
         controlsBarEl = null;
         ensureControlsHost();
       }
     } catch (_) {}
     try {
-      if (!document.getElementById(RESIZE_HOST_ID)) {
+      if (!isMac && !document.getElementById(RESIZE_HOST_ID)) {
         resizeContainerEl = null;
         ensureResizeHost();
       }
