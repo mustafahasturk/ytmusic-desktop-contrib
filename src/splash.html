@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube Music</title>
+  <style>
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #030303;
+      color: #ffffff;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: default;
+      font-family: "YouTube Sans", "Segoe UI Variable Display", "Segoe UI",
+        -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+    }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(
+        circle at 50% 50%,
+        rgba(255, 0, 51, 0.14) 0%,
+        rgba(255, 0, 51, 0.04) 36%,
+        #030303 72%
+      );
+      transition: opacity 240ms cubic-bezier(0.4, 0, 1, 1),
+        transform 240ms cubic-bezier(0.4, 0, 1, 1);
+    }
+
+    .stage.fade-out {
+      opacity: 0;
+      transform: scale(0.965);
+    }
+
+    .ambient-glow {
+      position: absolute;
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle,
+        rgba(255, 0, 51, 0.22) 0%,
+        rgba(255, 0, 51, 0.0) 70%
+      );
+      filter: blur(18px);
+      opacity: 0;
+      transform: scale(0.75);
+      transition: opacity 520ms ease, transform 720ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+
+    .stage.entered .ambient-glow {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    .stage.revealed .ambient-glow {
+      animation: glowPulse 2.4s ease-in-out infinite;
+    }
+
+    @keyframes glowPulse {
+      0%, 100% {
+        opacity: 0.78;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.08);
+      }
+    }
+
+    .lockup {
+      position: relative;
+      width: 100%;
+      height: 120px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* YouTube Music circular logo: starts dead center, then shrinks & slides left */
+    .logo-wrap {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 88px;
+      height: 88px;
+      margin-left: -44px;
+      margin-top: -44px;
+      z-index: 3;
+      opacity: 0;
+      transform: translate3d(0, 0, 0) scale(0.82);
+      will-change: transform, opacity;
+      filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.55));
+      transition:
+        opacity 360ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 440ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .stage.entered .logo-wrap {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+
+    .stage.revealed .logo-wrap {
+      transform: translate3d(var(--logo-shift-x, -70px), 0, 0)
+        scale(var(--logo-final-scale, 0.6818));
+      transition:
+        transform 660ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .logo-wrap svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Clip mask tucked behind the right side of the circular logo (z-index: 1 < 3) */
+    .word-mask {
+      position: absolute;
+      top: 50%;
+      left: calc(50% + var(--mask-left-offset, -42px));
+      transform: translateY(-50%);
+      overflow: hidden;
+      z-index: 1;
+      padding-top: 6px;
+      padding-bottom: 6px;
+      padding-right: 4px;
+      pointer-events: none;
+    }
+
+    .word {
+      display: inline-block;
+      padding-left: var(--word-pad-left, 16px);
+      font-size: 46px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      color: #ffffff;
+      opacity: 0;
+      transform: translate3d(-108%, 0, 0);
+      will-change: transform, opacity;
+      transition:
+        transform 620ms cubic-bezier(0.22, 1, 0.36, 1) 70ms,
+        opacity 420ms ease 90ms;
+    }
+
+    .stage.revealed .word {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage" class="stage" aria-label="YouTube Music">
+    <div class="ambient-glow" aria-hidden="true"></div>
+    <div class="lockup">
+      <div class="logo-wrap" aria-hidden="true">
+        <svg viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="ytmRed" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#FF1744" />
+              <stop offset="100%" stop-color="#D50028" />
+            </linearGradient>
+          </defs>
+          <circle cx="48" cy="48" r="45" fill="url(#ytmRed)" />
+          <circle
+            cx="48"
+            cy="48"
+            r="27.2"
+            fill="none"
+            stroke="#FFFFFF"
+            stroke-width="4.4"
+          />
+          <polygon points="40,33.5 40,62.5 64.5,48" fill="#FFFFFF" />
+        </svg>
+      </div>
+
+      <div id="wordMask" class="word-mask">
+        <span id="wordText" class="word">Music</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const stage = document.getElementById("stage");
+      const wordText = document.getElementById("wordText");
+
+      const sendIpc = (type) => {
+        try {
+          if (window.ipc && typeof window.ipc.postMessage === "function") {
+            window.ipc.postMessage(JSON.stringify({ type }));
+          }
+        } catch (_) {}
+      };
+
+      // Compute exact lockup geometry so both the initial centered icon and
+      // the final "[Logo] Music" pair sit dead-center at any DPI/font metrics.
+      const configureGeometry = () => {
+        const logoStart = 88;
+        const logoFinal = 60;
+        const visualGap = 12;
+        const maskOverlapUnderLogo = 4;
+
+        // Measure pure text width without padding.
+        const savedPad = wordText.style.paddingLeft;
+        wordText.style.paddingLeft = "0px";
+        const textWidth = Math.ceil(wordText.getBoundingClientRect().width || 124);
+        wordText.style.paddingLeft = savedPad;
+
+        const totalWidth = logoFinal + visualGap + textWidth;
+        const logoShiftX = Math.round(-totalWidth / 2 + logoFinal / 2);
+        const maskLeftOffset =
+          logoShiftX + Math.round(logoFinal / 2) - maskOverlapUnderLogo;
+        const wordPadLeft = visualGap + maskOverlapUnderLogo;
+
+        stage.style.setProperty("--logo-shift-x", `${logoShiftX}px`);
+        stage.style.setProperty(
+          "--logo-final-scale",
+          (logoFinal / logoStart).toFixed(4)
+        );
+        stage.style.setProperty("--mask-left-offset", `${maskLeftOffset}px`);
+        stage.style.setProperty("--word-pad-left", `${wordPadLeft}px`);
+      };
+
+      let finishing = false;
+      window.__ytmSplashFinish = () => {
+        if (finishing) return;
+        finishing = true;
+        stage.classList.add("fade-out");
+        window.setTimeout(() => {
+          sendIpc("splash_complete");
+        }, 250);
+      };
+
+      const start = () => {
+        configureGeometry();
+
+        // Phase 1: Logo fades & pops in dead center.
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            stage.classList.add("entered");
+          });
+        });
+
+        // Phase 2 -> 3: Logo shrinks slightly, slides left, and "Music" emerges
+        // cleanly from underneath/behind the logo.
+        window.setTimeout(() => {
+          stage.classList.add("revealed");
+        }, 720);
+
+        // Phase 4: Notify Rust once the full reveal has settled nicely.
+        window.setTimeout(() => {
+          sendIpc("splash_anim_ready");
+        }, 1950);
+      };
+
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(start, start);
+      } else if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", start, { once: true });
+      } else {
+        start();
+      }
+    })();
+  </script>
+</body>
+</html>
