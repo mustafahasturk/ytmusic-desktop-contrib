@@ -2,6 +2,8 @@
 
 Rust ve Windows yerel **WebView2** motoru (`tao` + `wry` + `tray-icon` + `windows`) ile geliştirilmiş hafif, çerçevesiz ve hızlı **YouTube Music** masaüstü uygulaması.
 
+**Web Sitesi:** [yagizkaansaklu.github.io/ytmusic-desktop](https://yagizkaansaklu.github.io/ytmusic-desktop/) · **İndir:** [Releases (v0.1.0)](https://github.com/yagizkaansaklu/ytmusic-desktop/releases/latest)
+
 [`mustafahasturk/gemini-desktop`](https://github.com/mustafahasturk/gemini-desktop) projesinin hafif yerel WebView mimarisinden esinlenerek, Electron kullanmadan düşük RAM tüketimi ve Windows 11 ile tam uyumlu modern bir görünüm sunmak için tasarlanmıştır.
 
 ---
@@ -85,6 +87,10 @@ cargo test
 ├── examples/gen_ico.rs  # assets/icon.ico üreticisi
 └── build.rs             # WebView2Loader.dll otomatik kopyalama
 ```
+
+## Yasal Uyarı
+
+Bu proje bağımsız ve açık kaynaklı bir topluluk uygulamasıdır; Google LLC veya YouTube ile herhangi bir resmi bağlantısı, sponsorluğu veya onayı bulunmamaktadır. "YouTube Music" adı ve ilgili ticari markalar Google LLC'ye aittir.
 
 ## Lisans
 
