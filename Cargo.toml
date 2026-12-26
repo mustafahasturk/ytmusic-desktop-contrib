@@ -1,8 +1,8 @@
 [package]
 name = "ytmusic-desktop"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-description = "Lightweight frameless native Windows app for YouTube Music"
+description = "Lightweight frameless desktop app for YouTube Music built with Rust and native WebViews"
 license = "MIT"
 
 [dependencies]
