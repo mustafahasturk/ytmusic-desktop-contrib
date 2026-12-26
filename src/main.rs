@@ -30,7 +30,9 @@ use wry::WebViewBuilderExtWindows;
 
 use crate::discord_rpc::DiscordRpcHandle;
 use crate::i18n::{UiStrings, detect_language};
-use crate::ipc::{IpcCommand, SplashIpcCommand, parse_ipc_command, parse_splash_ipc_command};
+use crate::ipc::{
+    IpcCommand, SplashIpcCommand, parse_ipc_command_for_origin, parse_splash_ipc_command,
+};
 use crate::nav::{
     YTMUSIC_HOME_URL, is_auth_popup_url, should_allow_in_app, should_open_externally,
 };
@@ -175,7 +177,8 @@ fn main() {
         .with_hotkeys_zoom(true)
         .with_initialization_script(INJECT_CHROME_JS)
         .with_ipc_handler(move |req| {
-            if let Some(cmd) = parse_ipc_command(req.body()) {
+            let origin = req.uri().to_string();
+            if let Some(cmd) = parse_ipc_command_for_origin(&origin, req.body()) {
                 let _ = ipc_proxy.send_event(UserEvent::Ipc(cmd));
             }
         })
@@ -375,12 +378,7 @@ fn main() {
                     }
                 }
                 UserEvent::TitleChanged(title) => {
-                    let trimmed = title.trim();
-                    if trimmed.is_empty() {
-                        window.set_title("YouTube Music");
-                    } else {
-                        window.set_title(trimmed);
-                    }
+                    window.set_title(&sanitize_window_title(&title));
                 }
                 UserEvent::PageLoaded => {
                     main_page_loaded = true;
@@ -680,9 +678,34 @@ fn sync_js_focused(webview: &WebView, focused: bool) {
     let _ = webview.evaluate_script(&format!("window.__ytmSetFocused?.({focused});"));
 }
 
+fn sanitize_window_title(raw: &str) -> String {
+    const MAX_TITLE_CHARS: usize = 128;
+    let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return "YouTube Music".to_string();
+    }
+    if trimmed.chars().count() <= MAX_TITLE_CHARS {
+        return trimmed.to_string();
+    }
+    let mut out: String = trimmed.chars().take(MAX_TITLE_CHARS - 1).collect();
+    out.push('…');
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{INJECT_CHROME_JS, SPLASH_HTML};
+    use super::{INJECT_CHROME_JS, SPLASH_HTML, sanitize_window_title};
+
+    #[test]
+    fn sanitizes_window_title_controls_and_length() {
+        assert_eq!(sanitize_window_title("   \n\t  "), "YouTube Music");
+        assert_eq!(sanitize_window_title("Song\u{0000}\r\nTitle"), "SongTitle");
+        let long = "a".repeat(200);
+        let sanitized = sanitize_window_title(&long);
+        assert_eq!(sanitized.chars().count(), 128);
+        assert!(sanitized.ends_with('…'));
+    }
 
     #[test]
     fn inject_script_avoids_trusted_types_html_sinks() {
