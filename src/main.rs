@@ -124,16 +124,22 @@ fn main() {
         .start_activation_listener(proxy.clone(), || UserEvent::ActivateFromSecondInstance);
 
     let mut app_state = AppState::load();
+    let primary_bounds = event_loop
+        .primary_monitor()
+        .map(|m| (m.position(), m.size()));
     let monitors: Vec<MonitorRect> = event_loop
         .available_monitors()
         .map(|m| {
             let pos = m.position();
             let size = m.size();
+            let is_primary = primary_bounds.is_some_and(|(p, s)| p == pos && s == size);
             MonitorRect {
                 x: pos.x,
                 y: pos.y,
                 width: size.width,
                 height: size.height,
+                scale_factor: m.scale_factor(),
+                is_primary,
             }
         })
         .collect();
@@ -305,7 +311,12 @@ fn main() {
                         window.set_minimized(true);
                     }
                     IpcCommand::Close => {
-                        handle_close_request(&window, &mut app_state, control_flow);
+                        handle_close_request(
+                            &window,
+                            &mut app_state,
+                            app_tray.is_some(),
+                            control_flow,
+                        );
                     }
                     IpcCommand::ToggleMaximize => {
                         let next = !window.is_maximized();
@@ -454,7 +465,12 @@ fn main() {
                 if window_id == main_window_id {
                     match event {
                         WindowEvent::CloseRequested => {
-                            handle_close_request(&window, &mut app_state, control_flow);
+                            handle_close_request(
+                                &window,
+                                &mut app_state,
+                                app_tray.is_some(),
+                                control_flow,
+                            );
                         }
                         WindowEvent::Resized(size) => {
                             if !main_revealed {
@@ -677,9 +693,14 @@ fn handle_tray_action(
     }
 }
 
-fn handle_close_request(window: &Window, app_state: &mut AppState, control_flow: &mut ControlFlow) {
+fn handle_close_request(
+    window: &Window,
+    app_state: &mut AppState,
+    tray_available: bool,
+    control_flow: &mut ControlFlow,
+) {
     capture_and_save_state(window, app_state);
-    if app_state.close_to_tray {
+    if app_state.close_to_tray && tray_available {
         window.set_visible(false);
     } else {
         *control_flow = ControlFlow::Exit;
@@ -691,13 +712,16 @@ fn capture_and_save_state(window: &Window, app_state: &mut AppState) {
     let minimized = window.is_minimized();
     app_state.maximized = maximized;
 
-    if !maximized && !minimized {
+    if window.is_visible() && !maximized && !minimized {
         let size = window.inner_size();
         if size.width > 0 && size.height > 0 {
             app_state.width = size.width;
             app_state.height = size.height;
         }
-        if let Ok(pos) = window.outer_position() {
+        if let Ok(pos) = window.outer_position()
+            && pos.x > -16000
+            && pos.y > -16000
+        {
             app_state.x = Some(pos.x);
             app_state.y = Some(pos.y);
         }
