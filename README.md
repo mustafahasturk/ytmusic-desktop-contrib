@@ -4,7 +4,7 @@ Rust ve Windows yerel **WebView2** motoru (`tao` + `wry` + `tray-icon` + `window
 
 **Web Sitesi:** [yagizkaansaklu.github.io/ytmusic-desktop](https://yagizkaansaklu.github.io/ytmusic-desktop/) · **İndir:** [Releases (v0.1.0)](https://github.com/yagizkaansaklu/ytmusic-desktop/releases/latest)
 
-[`mustafahasturk/gemini-desktop`](https://github.com/mustafahasturk/gemini-desktop) projesinin hafif yerel WebView mimarisinden esinlenerek, Electron kullanmadan düşük RAM tüketimi ve Windows 11 ile tam uyumlu modern bir görünüm sunmak için tasarlanmıştır.
+Electron kullanmadan düşük RAM tüketimi, hızlı açılış ve Windows 11 ile tam uyumlu modern, çerçevesiz bir görünüm sunmak için tasarlanmıştır.
 
 ---
 

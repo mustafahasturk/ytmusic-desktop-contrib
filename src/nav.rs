@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn blocks_external_and_spoofed_hosts_from_in_app() {
-        assert!(!should_allow_in_app("https://github.com/mustafahasturk"));
+        assert!(!should_allow_in_app("https://github.com/example"));
         assert!(!should_allow_in_app("https://open.spotify.com/"));
         assert!(!should_allow_in_app("https://music.youtube.com.evil.com/"));
         assert!(!should_allow_in_app("https://evilmusic.youtube.com/"));
